@@ -1,6 +1,7 @@
 const Payment = require("../models/payment");
 const Customer = require("../models/customer");
-// 1. Create Payment
+const getRazorpayInstance = require("../config/razorpay");
+// Create Payment (existing API)
 const createPayment = async (req, res, next) => {
     try {
         const {
@@ -10,16 +11,12 @@ const createPayment = async (req, res, next) => {
             paymentMethod,
             description
         } = req.body;
-
-        // Check required fields
         if (!customer || !amount || !paymentMethod) {
             return res.status(400).json({
                 success: false,
                 message: "Customer, amount and payment method are required"
             });
         }
-
-        // Check if customer exists
         const existingCustomer = await Customer.findById(customer);
 
         if (!existingCustomer) {
@@ -28,8 +25,6 @@ const createPayment = async (req, res, next) => {
                 message: "Customer not found"
             });
         }
-
-        // Create payment
         const payment = await Payment.create({
             customer,
             amount,
@@ -37,18 +32,16 @@ const createPayment = async (req, res, next) => {
             paymentMethod,
             description
         });
-
         return res.status(201).json({
             success: true,
             message: "Payment created successfully",
             data: payment
         });
-
     } catch (error) {
         next(error);
     }
 };
-// 2. Get All Payments
+//Get All Payments (existing API)
 const getPayments = async (req, res, next) => {
     try {
         const payments = await Payment.find()
@@ -60,18 +53,16 @@ const getPayments = async (req, res, next) => {
             count: payments.length,
             data: payments
         });
+
     } catch (error) {
         next(error);
     }
 };
-
-
-// 3. Get Payment By ID
+// Get Payment By ID (existing API)
 const getPaymentById = async (req, res, next) => {
     try {
         const payment = await Payment.findById(req.params.id)
             .populate("customer", "name email");
-
         if (!payment) {
             return res.status(404).json({
                 success: false,
@@ -87,4 +78,77 @@ const getPaymentById = async (req, res, next) => {
         next(error);
     }
 };
-module.exports = {createPayment,getPayments,getPaymentById};
+// Create Razorpay Order (new API)
+const createRazorpayOrder = async (req, res, next) => {
+    try {
+        const {
+            customer,
+            amount,
+            currency = "INR",
+            description
+        } = req.body;
+        if (!customer || amount === undefined || amount === null) {
+            return res.status(400).json({
+                success: false,
+                message: "Customer and amount are required"
+            });
+        }
+        if (!Number.isSafeInteger(amount) || amount < 100) {
+            return res.status(400).json({
+                success: false,
+                message: "Amount must be an integer of at least 100 paise"
+            });
+        }
+        if (currency !== "INR") {
+            return res.status(400).json({
+                success: false,
+                message: "Only INR currency is currently supported"
+            });
+        }
+        const existingCustomer = await Customer.findById(customer);
+        if (!existingCustomer) {
+            return res.status(404).json({
+                success: false,
+                message: "Customer not found"
+            });
+        }
+        const razorpayInstance = getRazorpayInstance();
+        const razorpayOrder = await razorpayInstance.orders.create({
+            amount,
+            currency,
+            receipt: `payflow_${Date.now()}`,
+            notes: {
+                customerId: customer.toString(),
+                description: description || "PayFlow payment"
+            }
+        });
+        const payment = await Payment.create({
+            customer,
+            amount,
+            currency,
+            description,
+            status: "pending",
+            providerOrderId: razorpayOrder.id
+        });
+        return res.status(201).json({
+            success: true,
+            message: "Razorpay order created successfully",
+            data: {
+                paymentId: payment._id,
+                orderId: razorpayOrder.id,
+                amount: razorpayOrder.amount,
+                currency: razorpayOrder.currency,
+                keyId: process.env.RAZORPAY_KEY_ID
+            }
+        });
+
+    } catch (error) {
+        next(error);
+    }
+};
+module.exports = {
+    createPayment,
+    getPayments,
+    getPaymentById,
+    createRazorpayOrder
+};
