@@ -13,9 +13,15 @@ const errorMiddleware = (err, req, res, next) => {
         statusCode = 409;
         message = "Duplicate field value";
     }
+    if (statusCode >= 500) {
+        console.error("API Error:", err);
+    }
     res.status(statusCode).json({
         success: false,
-        message: message
+        message:
+            process.env.NODE_ENV === "development"
+                ? message
+                : "Internal Server Error"
     });
 };
 module.exports = errorMiddleware;
