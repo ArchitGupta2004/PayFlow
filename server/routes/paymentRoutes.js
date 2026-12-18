@@ -1,13 +1,20 @@
+
 const express = require("express");
 const router = express.Router();
+
 const {
     createPayment,
     getPayments,
     getPaymentById,
-    createRazorpayOrder
+    createRazorpayOrder,
+    verifyRazorpayPayment
 } = require("../controllers/paymentController");
+
 router.post("/", createPayment);
+router.post("/create-order", createRazorpayOrder);
+router.post("/verify", verifyRazorpayPayment);
+
 router.get("/", getPayments);
 router.get("/:id", getPaymentById);
-router.post("/create-order", createRazorpayOrder);
+
 module.exports = router;
